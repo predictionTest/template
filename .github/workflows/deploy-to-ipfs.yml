@@ -5,9 +5,16 @@ on:
     branches: [ main ]
   workflow_dispatch:  # Allow manual triggers
 
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    outputs:
+      cid: ${{ steps.deploy.outputs.cid }}
     
     steps:
     - name: Checkout code
@@ -16,7 +23,7 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '18'
+        node-version: '20'
         cache: 'npm'
 
     - name: Install dependencies
@@ -26,10 +33,11 @@ jobs:
       run: npm run build
 
     - name: Deploy to IPFS
-      uses: ./.github/actions/deploy-ipfs
+      uses: ipfs/ipfs-deploy-action@v1
+      id: deploy
       with:
-        pinata-jwt: ${{ secrets.PINATA_JWT }}
-        pinata-gateway: ${{ secrets.PINATA_GATEWAY_URL }}
-        source-dir: './build'
-        pin-name: 'TestIPFS Project - ${{ github.sha }}'
+        path-to-deploy: build
+        github-token: ${{ github.token }}
+        pinata-jwt-token: ${{ secrets.PINATA_JWT }}
+        github-status-gw: ${{ secrets.PINATA_GATEWAY_URL }}
 
