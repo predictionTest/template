@@ -7,6 +7,7 @@ async function run() {
     try {
         // Get inputs
         const pinataJwt = core.getInput('pinata-jwt');
+        const pinataGateway = core.getInput('pinata-gateway');
         const sourceDir = core.getInput('source-dir');
         const pinName = core.getInput('pin-name');
         const updateExisting = core.getInput('update-existing') === 'true';
@@ -66,13 +67,12 @@ async function run() {
 
         console.log('✅ Upload successful!');
         console.log(`📍 IPFS Hash: ${result.cid}`);
-        // Be sure to replace yourgateway with your actual Pinata gateway name
-        console.log(`🌍 Gateway URL: https://yourgateway.mypinata.cloud/ipfs/${result.cid}`);
+        const gatewayUrl = `https://${pinataGateway}/ipfs/${result.cid}`;
+        console.log(`🌍 Gateway URL: ${gatewayUrl}`);
 
         // Set outputs
         core.setOutput('ipfs-hash', result.cid);
-        // Be sure to replace yourgateway with your actual Pinata gateway name
-        core.setOutput('gateway-url', `https://yourgateway.mypinata.cloud/ipfs/${result.cid}`);
+        core.setOutput('gateway-url', gatewayUrl);
 
         // Create a summary
         await core.summary
@@ -80,8 +80,7 @@ async function run() {
             .addTable([
                 ['Property', 'Value'],
                 ['IPFS Hash', result.cid],
-                // Be sure to replace yourgateway with your actual Pinata gateway name
-                ['Gateway URL', `https://yourgateway.mypinata.cloud/ipfs/${result.cid}`],
+                ['Gateway URL', gatewayUrl],
                 ['Pin Name', pinName],
                 ['Files Uploaded', files.length.toString()],
                 ['Upload Size', formatBytes(result.size)]

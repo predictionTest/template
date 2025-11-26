@@ -5,6 +5,9 @@ inputs:
   pinata-jwt:
     description: 'Pinata JWT token'
     required: true
+  pinata-gateway:
+    description: 'Pinata gateway URL'
+    required: true
   source-dir:
     description: 'Directory to upload to IPFS'
     required: true

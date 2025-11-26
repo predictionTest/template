@@ -29,6 +29,7 @@ jobs:
       uses: ./.github/actions/deploy-ipfs
       with:
         pinata-jwt: ${{ secrets.PINATA_JWT }}
+        pinata-gateway: ${{ secrets.PINATA_GATEWAY_URL }}
         source-dir: './build'
         pin-name: 'TestIPFS Project - ${{ github.sha }}'
 
