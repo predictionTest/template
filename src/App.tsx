@@ -13,7 +13,8 @@ function App() {
     return (
         <div className="App">
             <div className="container">
-                <h1>Hello World!</h1>
+                <h1>Hello World! 🌍</h1>
+                <p className="subtitle">Test deployment with new CID</p>
 
                 <form onSubmit={handleSubmit} className="greeting-form">
                     <input

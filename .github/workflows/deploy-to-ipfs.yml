@@ -100,11 +100,15 @@ jobs:
         })();
         "
 
-    - name: Update Cloudflare DNSLink
+    - name: Update Cloudflare DNSLink (Optional)
+      if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+      continue-on-error: true
       env:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         ROOT_CID: ${{ steps.create-car.outputs.root_cid }}
       run: |
+        echo "🔧 Attempting Cloudflare DNS update (optional)..."
+        
         # Read domain name from constants.js
         DOMAIN_NAME=$(node -e "import('./constants.js').then(c => console.log(c.DOMAIN_NAME));")
         echo "📍 Domain: $DOMAIN_NAME"
@@ -119,16 +123,13 @@ jobs:
         ZONE_ID=$(echo $ZONES_RESPONSE | jq -r '.result[0].id // empty')
         
         if [ -z "$ZONE_ID" ]; then
-          echo "➕ Domain not found. Adding $DOMAIN_NAME to Cloudflare..."
+          echo "➕ Domain not found. Attempting to add $DOMAIN_NAME to Cloudflare..."
           
-          # Add domain to Cloudflare
+          # Try to add domain to Cloudflare
           ADD_ZONE_RESPONSE=$(curl -s -X POST "https://api.cloudflare.com/client/v4/zones" \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             -H "Content-Type: application/json" \
             --data "{\"name\":\"$DOMAIN_NAME\",\"type\":\"full\"}")
-          
-          echo "📋 Add Zone Response:"
-          echo $ADD_ZONE_RESPONSE | jq '.'
           
           ADD_SUCCESS=$(echo $ADD_ZONE_RESPONSE | jq -r '.success')
           
@@ -143,82 +144,82 @@ jobs:
             echo "🌐 Cloudflare Nameservers for $DOMAIN_NAME:"
             echo "$NAMESERVERS"
             echo ""
-            echo "⚠️  Update these nameservers at your domain registrar (NameCheap)!"
+            echo "⚠️  Update these nameservers at your domain registrar!"
           else
-            echo "❌ Failed to add domain to Cloudflare"
-            echo $ADD_ZONE_RESPONSE | jq
-            exit 1
+            echo "⚠️  Could not add domain to Cloudflare (missing permissions)"
+            echo "💡 Manually add domain to Cloudflare or update API token permissions"
+            echo "📋 Error:"
+            echo $ADD_ZONE_RESPONSE | jq '.errors'
+            exit 0
           fi
         else
           echo "✅ Domain found in Cloudflare"
           echo "📍 Zone ID: $ZONE_ID"
         fi
         
-        echo "✅ Found Zone ID: $ZONE_ID"
-        
-        # Cloudflare API endpoint for DNS records
-        API_URL="https://api.cloudflare.com/client/v4/zones/${ZONE_ID}/dns_records"
-        
-        # DNSLink record name and content
-        RECORD_NAME="_dnslink.${DOMAIN_NAME}"
-        RECORD_CONTENT="dnslink=/ipfs/${ROOT_CID}"
-        
-        echo "🔍 Checking for existing DNSLink record..."
-        
-        # Get existing DNS records
-        RESPONSE=$(curl -s -X GET "$API_URL?type=TXT&name=$RECORD_NAME" \
-          -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-          -H "Content-Type: application/json")
-        
-        # Check if record exists
-        RECORD_ID=$(echo $RESPONSE | jq -r '.result[0].id // empty')
-        
-        if [ -n "$RECORD_ID" ]; then
-          echo "📝 Updating existing DNSLink record (ID: $RECORD_ID)..."
+        if [ -n "$ZONE_ID" ]; then
+          # Cloudflare API endpoint for DNS records
+          API_URL="https://api.cloudflare.com/client/v4/zones/${ZONE_ID}/dns_records"
           
-          # Update existing record
-          UPDATE_RESPONSE=$(curl -s -X PUT "$API_URL/$RECORD_ID" \
+          # DNSLink record name and content
+          RECORD_NAME="_dnslink.${DOMAIN_NAME}"
+          RECORD_CONTENT="dnslink=/ipfs/${ROOT_CID}"
+          
+          echo "🔍 Checking for existing DNSLink record..."
+          
+          # Get existing DNS records
+          RESPONSE=$(curl -s -X GET "$API_URL?type=TXT&name=$RECORD_NAME" \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data "{\"type\":\"TXT\",\"name\":\"$RECORD_NAME\",\"content\":\"$RECORD_CONTENT\",\"ttl\":1}")
+            -H "Content-Type: application/json")
           
-          SUCCESS=$(echo $UPDATE_RESPONSE | jq -r '.success')
+          # Check if record exists
+          RECORD_ID=$(echo $RESPONSE | jq -r '.result[0].id // empty')
           
-          if [ "$SUCCESS" = "true" ]; then
-            echo "✅ DNSLink record updated successfully!"
-            echo "📍 $RECORD_NAME → $RECORD_CONTENT"
+          if [ -n "$RECORD_ID" ]; then
+            echo "📝 Updating existing DNSLink record..."
+            
+            # Update existing record
+            UPDATE_RESPONSE=$(curl -s -X PUT "$API_URL/$RECORD_ID" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data "{\"type\":\"TXT\",\"name\":\"$RECORD_NAME\",\"content\":\"$RECORD_CONTENT\",\"ttl\":1}")
+            
+            SUCCESS=$(echo $UPDATE_RESPONSE | jq -r '.success')
+            
+            if [ "$SUCCESS" = "true" ]; then
+              echo "✅ DNSLink record updated successfully!"
+              echo "📍 $RECORD_NAME → $RECORD_CONTENT"
+            else
+              echo "⚠️  Failed to update DNSLink record"
+              echo $UPDATE_RESPONSE | jq '.errors'
+            fi
           else
-            echo "❌ Failed to update DNSLink record"
-            echo $UPDATE_RESPONSE | jq
-            exit 1
+            echo "➕ Creating new DNSLink record..."
+            
+            # Create new record
+            CREATE_RESPONSE=$(curl -s -X POST "$API_URL" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data "{\"type\":\"TXT\",\"name\":\"$RECORD_NAME\",\"content\":\"$RECORD_CONTENT\",\"ttl\":1}")
+            
+            SUCCESS=$(echo $CREATE_RESPONSE | jq -r '.success')
+            
+            if [ "$SUCCESS" = "true" ]; then
+              echo "✅ DNSLink record created successfully!"
+              echo "📍 $RECORD_NAME → $RECORD_CONTENT"
+            else
+              echo "⚠️  Failed to create DNSLink record"
+              echo $CREATE_RESPONSE | jq '.errors'
+            fi
           fi
-        else
-          echo "➕ Creating new DNSLink record..."
           
-          # Create new record
-          CREATE_RESPONSE=$(curl -s -X POST "$API_URL" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data "{\"type\":\"TXT\",\"name\":\"$RECORD_NAME\",\"content\":\"$RECORD_CONTENT\",\"ttl\":1}")
-          
-          SUCCESS=$(echo $CREATE_RESPONSE | jq -r '.success')
-          
-          if [ "$SUCCESS" = "true" ]; then
-            echo "✅ DNSLink record created successfully!"
-            echo "📍 $RECORD_NAME → $RECORD_CONTENT"
-          else
-            echo "❌ Failed to create DNSLink record"
-            echo $CREATE_RESPONSE | jq
-            exit 1
-          fi
+          echo ""
+          echo "🌍 DNSLink will be available at:"
+          echo "   https://${DOMAIN_NAME}.ipfs.dweb.link/"
+          echo "   https://dweb.link/ipns/${DOMAIN_NAME}/"
+          echo ""
+          echo "⏳ DNS propagation may take 1-5 minutes"
         fi
-        
-        echo ""
-        echo "🌍 Your site will be available at:"
-        echo "   https://${DOMAIN_NAME}.ipfs.dweb.link/"
-        echo "   https://dweb.link/ipns/${DOMAIN_NAME}/"
-        echo ""
-        echo "⏳ DNS propagation may take 1-5 minutes"
 
     - name: Cleanup
       if: always()
