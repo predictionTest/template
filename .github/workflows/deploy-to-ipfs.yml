@@ -116,11 +116,16 @@ jobs:
           -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
           -H "Content-Type: application/json")
         
+        # Debug: Show API response
+        echo "📋 Cloudflare API Response:"
+        echo $ZONES_RESPONSE | jq '.'
+        
         ZONE_ID=$(echo $ZONES_RESPONSE | jq -r '.result[0].id // empty')
         
         if [ -z "$ZONE_ID" ]; then
           echo "❌ Domain $DOMAIN_NAME not found in your Cloudflare account"
           echo "💡 Please add the domain to Cloudflare first"
+          echo "💡 Or check if the domain name in constants.js matches exactly"
           exit 1
         fi
         
