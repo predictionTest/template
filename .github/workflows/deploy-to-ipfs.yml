@@ -1,4 +1,4 @@
-name: Deploy to IPFS
+name: Deploy to IPFS via Pinata CAR
 
 on:
   push:
@@ -13,8 +13,6 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    outputs:
-      cid: ${{ steps.deploy.outputs.cid }}
     
     steps:
     - name: Checkout code
@@ -32,12 +30,70 @@ jobs:
     - name: Build project
       run: npm run build
 
-    - name: Deploy to IPFS
-      uses: ipfs/ipfs-deploy-action@v1
-      id: deploy
-      with:
-        path-to-deploy: build
-        github-token: ${{ github.token }}
-        pinata-jwt-token: ${{ secrets.PINATA_JWT }}
-        github-status-gw: ${{ secrets.PINATA_GATEWAY_URL }}
+    - name: Install deployment tools
+      run: |
+        npm install -g ipfs-car
+        npm install pinata@latest
+
+    - name: Create CAR file
+      id: create-car
+      run: |
+        mkdir -p .temp
+        npx ipfs-car pack build --output .temp/build.car --wrap
+        ROOT_CID=$(npx ipfs-car roots .temp/build.car)
+        echo "root_cid=$ROOT_CID" >> $GITHUB_OUTPUT
+        echo "📍 Root CID: $ROOT_CID"
+
+    - name: Upload to Pinata
+      id: upload
+      env:
+        PINATA_JWT: ${{ secrets.PINATA_JWT }}
+      run: |
+        node -e "
+        const { PinataSDK } = require('pinata');
+        const fs = require('fs');
+        
+        (async () => {
+          try {
+            const pinata = new PinataSDK({ pinataJwt: process.env.PINATA_JWT });
+            await pinata.testAuthentication();
+            console.log('✅ Pinata authentication successful');
+            
+            const carBuffer = fs.readFileSync('.temp/build.car');
+            const carBlob = new Blob([carBuffer], { type: 'application/vnd.ipld.car' });
+            const carFile = new File([carBlob], 'build.car', { type: 'application/vnd.ipld.car' });
+            
+            const upload = await pinata.upload.public
+              .file(carFile)
+              .name('GitHub Actions Deploy - ${{ github.sha }}')
+              .car();
+            
+            console.log('✅ Upload successful!');
+            console.log('📍 IPFS CID:', upload.cid);
+            console.log('📍 Root CID:', '${{ steps.create-car.outputs.root_cid }}');
+            
+            const gatewayUrl = 'https://dweb.link/ipfs/${{ steps.create-car.outputs.root_cid }}';
+            console.log('🌍 Gateway URL:', gatewayUrl);
+            
+            fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY, 
+              '# 🎉 IPFS Deployment Successful!\\n\\n' +
+              '| Property | Value |\\n' +
+              '|----------|-------|\\n' +
+              '| Root CID | \`${{ steps.create-car.outputs.root_cid }}\` |\\n' +
+              '| CAR CID | \`' + upload.cid + '\` |\\n' +
+              '| Gateway URL | [View Site](' + gatewayUrl + ') |\\n' +
+              '| Alternative | [ipfs.io](https://ipfs.io/ipfs/${{ steps.create-car.outputs.root_cid }}) |\\n' +
+              '| Pinata | [View](https://gateway.pinata.cloud/ipfs/${{ steps.create-car.outputs.root_cid }}) |\\n'
+            );
+            
+          } catch (error) {
+            console.error('❌ Deployment failed:', error.message);
+            process.exit(1);
+          }
+        })();
+        "
+
+    - name: Cleanup
+      if: always()
+      run: rm -rf .temp
 
