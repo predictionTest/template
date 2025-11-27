@@ -50,8 +50,9 @@ jobs:
         PINATA_JWT: ${{ secrets.PINATA_JWT }}
       run: |
         node -e "
-        const { PinataSDK } = require('pinata');
-        const fs = require('fs');
+        import { PinataSDK } from 'pinata';
+        import fs from 'fs';
+        import { DOMAIN_NAME, IPFS_GATEWAYS } from './constants.js';
         
         (async () => {
           try {
@@ -75,9 +76,8 @@ jobs:
             const gatewayUrl = 'https://dweb.link/ipfs/${{ steps.create-car.outputs.root_cid }}';
             console.log('🌍 Gateway URL:', gatewayUrl);
             
-            const constants = await import('./constants.js');
-            const domainGateway = \`https://\${constants.DOMAIN_NAME}.ipfs.\${constants.IPFS_GATEWAYS.DWEB}/\`;
-            const ipnsGateway = \`https://\${constants.IPFS_GATEWAYS.DWEB}/ipns/\${constants.DOMAIN_NAME}/\`;
+            const domainGateway = \`https://\${DOMAIN_NAME}.ipfs.\${IPFS_GATEWAYS.DWEB}/\`;
+            const ipnsGateway = \`https://\${IPFS_GATEWAYS.DWEB}/ipns/\${DOMAIN_NAME}/\`;
             
             fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY, 
               '# 🎉 IPFS Deployment Successful!\\n\\n' +
@@ -86,7 +86,7 @@ jobs:
               '| Root CID | \`${{ steps.create-car.outputs.root_cid }}\` |\\n' +
               '| CAR CID | \`' + upload.cid + '\` |\\n' +
               '| Gateway URL | [dweb.link](' + gatewayUrl + ') |\\n' +
-              '| DNSLink (IPFS) | [' + constants.DOMAIN_NAME + '](' + domainGateway + ') |\\n' +
+              '| DNSLink (IPFS) | [' + DOMAIN_NAME + '](' + domainGateway + ') |\\n' +
               '| DNSLink (IPNS) | [IPNS Gateway](' + ipnsGateway + ') |\\n' +
               '| Alternative | [ipfs.io](https://ipfs.io/ipfs/${{ steps.create-car.outputs.root_cid }}) |\\n' +
               '| Pinata | [gateway.pinata.cloud](https://gateway.pinata.cloud/ipfs/${{ steps.create-car.outputs.root_cid }}) |\\n' +
@@ -105,11 +105,8 @@ jobs:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         ROOT_CID: ${{ steps.create-car.outputs.root_cid }}
       run: |
-        # Install tsx to run TypeScript
-        npm install -g tsx
-        
-        # Read domain name from constants.ts
-        DOMAIN_NAME=$(tsx -e "import { DOMAIN_NAME } from './constants.js'; console.log(DOMAIN_NAME);")
+        # Read domain name from constants.js
+        DOMAIN_NAME=$(node -e "import('./constants.js').then(c => console.log(c.DOMAIN_NAME));")
         echo "📍 Domain: $DOMAIN_NAME"
         
         # Get Zone ID dynamically by domain name

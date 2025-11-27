@@ -142,7 +142,7 @@ This project deploys automatically to IPFS via GitHub Actions on every push to `
 - `CLOUDFLARE_API_TOKEN` - Cloudflare API token (for automatic DNS updates)
 
 **Configuration:**
-- Domain: Edit `constants.ts` to change your domain
+- Domain: Edit `constants.js` to change your domain
 - Zone ID: Automatically looked up from Cloudflare API
 - Gateway: Uses `dweb.link` (most reliable for CAR files)
 
