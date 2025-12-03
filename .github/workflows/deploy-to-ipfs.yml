@@ -52,7 +52,7 @@ jobs:
         node -e "
         import { PinataSDK } from 'pinata';
         import fs from 'fs';
-        import { DOMAIN_NAME, IPFS_GATEWAYS } from './constants.js';
+        import { IPFS_GATEWAYS } from './constants.js';
         
         (async () => {
           try {
@@ -69,28 +69,28 @@ jobs:
               .name('GitHub Actions Deploy - ${{ github.sha }}')
               .car();
             
+            const rootCid = '${{ steps.create-car.outputs.root_cid }}';
+            
             console.log('✅ Upload successful!');
             console.log('📍 IPFS CID:', upload.cid);
-            console.log('📍 Root CID:', '${{ steps.create-car.outputs.root_cid }}');
+            console.log('📍 Root CID:', rootCid);
             
-            const gatewayUrl = 'https://dweb.link/ipfs/${{ steps.create-car.outputs.root_cid }}';
-            console.log('🌍 Gateway URL:', gatewayUrl);
+            // CID-based subdomain gateway URL
+            const cidGatewayUrl = \`https://\${rootCid}.ipfs.\${IPFS_GATEWAYS.DWEB}/\`;
+            console.log('🌍 CID Gateway URL:', cidGatewayUrl);
             
-            const domainGateway = \`https://\${DOMAIN_NAME}.ipfs.\${IPFS_GATEWAYS.DWEB}/\`;
-            const ipnsGateway = \`https://\${IPFS_GATEWAYS.DWEB}/ipns/\${DOMAIN_NAME}/\`;
+            // Path-based gateway URL
+            const pathGatewayUrl = \`https://\${IPFS_GATEWAYS.DWEB}/ipfs/\${rootCid}\`;
             
             fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY, 
               '# 🎉 IPFS Deployment Successful!\\n\\n' +
               '| Property | Value |\\n' +
               '|----------|-------|\\n' +
-              '| Root CID | \`${{ steps.create-car.outputs.root_cid }}\` |\\n' +
+              '| Root CID | \`' + rootCid + '\` |\\n' +
               '| CAR CID | \`' + upload.cid + '\` |\\n' +
-              '| Gateway URL | [dweb.link](' + gatewayUrl + ') |\\n' +
-              '| DNSLink (IPFS) | [' + DOMAIN_NAME + '](' + domainGateway + ') |\\n' +
-              '| DNSLink (IPNS) | [IPNS Gateway](' + ipnsGateway + ') |\\n' +
-              '| Alternative | [ipfs.io](https://ipfs.io/ipfs/${{ steps.create-car.outputs.root_cid }}) |\\n' +
-              '| Pinata | [gateway.pinata.cloud](https://gateway.pinata.cloud/ipfs/${{ steps.create-car.outputs.root_cid }}) |\\n' +
-              '\\n⏳ *DNSLink may take 1-5 minutes to propagate*\\n'
+              '| CID Gateway | [' + rootCid + '.ipfs.dweb.link](' + cidGatewayUrl + ') |\\n' +
+              '| Path Gateway | [dweb.link](' + pathGatewayUrl + ') |\\n' +
+              '\\n✅ *Your website is live on IPFS!*\\n'
             );
             
           } catch (error) {
@@ -100,129 +100,43 @@ jobs:
         })();
         "
 
-    - name: Update Cloudflare DNSLink (Optional)
-      continue-on-error: true
+    - name: Notify AWS Lambda Webhook
       env:
-        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        WEBHOOK_URL: ${{ secrets.AWS_WEBHOOK_URL }}
         ROOT_CID: ${{ steps.create-car.outputs.root_cid }}
       run: |
-        echo "🔧 Attempting Cloudflare DNS update (optional, may fail)..."
+        echo "🔔 Sending deployment notification to webhook..."
         
-        if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-          echo "⚠️  CLOUDFLARE_API_TOKEN not set, skipping DNS update"
+        if [ -z "$WEBHOOK_URL" ]; then
+          echo "⚠️  AWS_WEBHOOK_URL secret not set, skipping webhook notification"
           exit 0
         fi
         
-        # Read domain name from constants.js
-        DOMAIN_NAME=$(node -e "import('./constants.js').then(c => console.log(c.DOMAIN_NAME));")
-        echo "📍 Domain: $DOMAIN_NAME"
+        echo "📍 CID: $ROOT_CID"
+        echo "📍 Commit: ${{ github.sha }}"
+        echo "📍 Repository: ${{ github.repository }}"
         
-        # Check if zone exists
-        echo "🔍 Looking up Cloudflare Zone ID for $DOMAIN_NAME..."
+        # Send webhook notification (no ENS name needed at this stage)
+        RESPONSE=$(curl -s -X POST "$WEBHOOK_URL" \
+          -H "Content-Type: application/json" \
+          --data "{
+            \"githubRepo\": \"${{ github.repository }}\",
+            \"cid\": \"$ROOT_CID\",
+            \"commitSha\": \"${{ github.sha }}\"
+          }")
         
-        ZONES_RESPONSE=$(curl -s -X GET "https://api.cloudflare.com/client/v4/zones?name=$DOMAIN_NAME" \
-          -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-          -H "Content-Type: application/json")
+        echo ""
+        echo "📬 Webhook Response:"
+        echo "$RESPONSE" | jq '.' || echo "$RESPONSE"
         
-        ZONE_ID=$(echo $ZONES_RESPONSE | jq -r '.result[0].id // empty')
+        # Check if webhook was successful
+        SUCCESS=$(echo "$RESPONSE" | jq -r '.success // false')
         
-        if [ -z "$ZONE_ID" ]; then
-          echo "➕ Domain not found. Attempting to add $DOMAIN_NAME to Cloudflare..."
-          
-          # Try to add domain to Cloudflare
-          ADD_ZONE_RESPONSE=$(curl -s -X POST "https://api.cloudflare.com/client/v4/zones" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data "{\"name\":\"$DOMAIN_NAME\",\"type\":\"full\"}")
-          
-          ADD_SUCCESS=$(echo $ADD_ZONE_RESPONSE | jq -r '.success')
-          
-          if [ "$ADD_SUCCESS" = "true" ]; then
-            ZONE_ID=$(echo $ADD_ZONE_RESPONSE | jq -r '.result.id')
-            echo "✅ Domain added successfully!"
-            echo "📍 Zone ID: $ZONE_ID"
-            
-            # Get nameservers
-            NAMESERVERS=$(echo $ADD_ZONE_RESPONSE | jq -r '.result.name_servers[]')
-            echo ""
-            echo "🌐 Cloudflare Nameservers for $DOMAIN_NAME:"
-            echo "$NAMESERVERS"
-            echo ""
-            echo "⚠️  Update these nameservers at your domain registrar!"
-          else
-            echo "⚠️  Could not add domain to Cloudflare (missing permissions)"
-            echo "💡 Manually add domain to Cloudflare or update API token permissions"
-            echo "📋 Error:"
-            echo $ADD_ZONE_RESPONSE | jq '.errors'
-            exit 0
-          fi
+        if [ "$SUCCESS" = "true" ]; then
+          echo "✅ Webhook notification sent successfully!"
         else
-          echo "✅ Domain found in Cloudflare"
-          echo "📍 Zone ID: $ZONE_ID"
-        fi
-        
-        if [ -n "$ZONE_ID" ]; then
-          # Cloudflare API endpoint for DNS records
-          API_URL="https://api.cloudflare.com/client/v4/zones/${ZONE_ID}/dns_records"
-          
-          # DNSLink record name and content
-          RECORD_NAME="_dnslink.${DOMAIN_NAME}"
-          RECORD_CONTENT="dnslink=/ipfs/${ROOT_CID}"
-          
-          echo "🔍 Checking for existing DNSLink record..."
-          
-          # Get existing DNS records
-          RESPONSE=$(curl -s -X GET "$API_URL?type=TXT&name=$RECORD_NAME" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json")
-          
-          # Check if record exists
-          RECORD_ID=$(echo $RESPONSE | jq -r '.result[0].id // empty')
-          
-          if [ -n "$RECORD_ID" ]; then
-            echo "📝 Updating existing DNSLink record..."
-            
-            # Update existing record
-            UPDATE_RESPONSE=$(curl -s -X PUT "$API_URL/$RECORD_ID" \
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-              -H "Content-Type: application/json" \
-              --data "{\"type\":\"TXT\",\"name\":\"$RECORD_NAME\",\"content\":\"$RECORD_CONTENT\",\"ttl\":1}")
-            
-            SUCCESS=$(echo $UPDATE_RESPONSE | jq -r '.success')
-            
-            if [ "$SUCCESS" = "true" ]; then
-              echo "✅ DNSLink record updated successfully!"
-              echo "📍 $RECORD_NAME → $RECORD_CONTENT"
-            else
-              echo "⚠️  Failed to update DNSLink record"
-              echo $UPDATE_RESPONSE | jq '.errors'
-            fi
-          else
-            echo "➕ Creating new DNSLink record..."
-            
-            # Create new record
-            CREATE_RESPONSE=$(curl -s -X POST "$API_URL" \
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-              -H "Content-Type: application/json" \
-              --data "{\"type\":\"TXT\",\"name\":\"$RECORD_NAME\",\"content\":\"$RECORD_CONTENT\",\"ttl\":1}")
-            
-            SUCCESS=$(echo $CREATE_RESPONSE | jq -r '.success')
-            
-            if [ "$SUCCESS" = "true" ]; then
-              echo "✅ DNSLink record created successfully!"
-              echo "📍 $RECORD_NAME → $RECORD_CONTENT"
-            else
-              echo "⚠️  Failed to create DNSLink record"
-              echo $CREATE_RESPONSE | jq '.errors'
-            fi
-          fi
-          
-          echo ""
-          echo "🌍 DNSLink will be available at:"
-          echo "   https://${DOMAIN_NAME}.ipfs.dweb.link/"
-          echo "   https://dweb.link/ipns/${DOMAIN_NAME}/"
-          echo ""
-          echo "⏳ DNS propagation may take 1-5 minutes"
+          echo "⚠️  Webhook notification may have failed"
+          echo "Response: $RESPONSE"
         fi
 
     - name: Cleanup

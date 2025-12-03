@@ -1,21 +1,13 @@
 // Configuration constants for IPFS deployment
 
-export const DOMAIN_NAME = 'somerandomweb.space';
-
 export const IPFS_GATEWAYS = {
-    DWEB: 'dweb.link',
-    IPFS_IO: 'ipfs.io',
-    PINATA: 'gateway.pinata.cloud',
-    CLOUDFLARE: 'cloudflare-ipfs.com'
+    DWEB: 'dweb.link'
 };
 
 export const DEPLOYMENT = {
-    DOMAIN: DOMAIN_NAME,
-    DNSLINK_RECORD: `_dnslink.${DOMAIN_NAME}`,
-    PRIMARY_GATEWAY: `https://${DOMAIN_NAME}.ipfs.${IPFS_GATEWAYS.DWEB}/`,
-    IPNS_GATEWAY: `https://${IPFS_GATEWAYS.DWEB}/ipns/${DOMAIN_NAME}/`,
-    DWEB_DIRECT: (cid) => `https://${IPFS_GATEWAYS.DWEB}/ipfs/${cid}/`,
-    IPFS_IO_DIRECT: (cid) => `https://${IPFS_GATEWAYS.IPFS_IO}/ipfs/${cid}/`,
-    PINATA_DIRECT: (cid) => `https://${IPFS_GATEWAYS.PINATA}/ipfs/${cid}/`
+    // CID-based gateway URL (subdomain format)
+    CID_GATEWAY: (cid) => `https://${cid}.ipfs.${IPFS_GATEWAYS.DWEB}/`,
+    // Path-based gateway URL
+    DWEB_DIRECT: (cid) => `https://${IPFS_GATEWAYS.DWEB}/ipfs/${cid}/`
 };
 
